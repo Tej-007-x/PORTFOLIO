@@ -9,38 +9,98 @@ import {
   CheckCircle2,
   Copy,
   Check,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 import { GithubIcon, LinkedinIcon } from "@/components/Icons";
 import confetti from "canvas-confetti";
 import { PERSONAL_INFO } from "@/data/portfolioData";
 
+interface ContactFormState {
+  name: string;
+  email: string;
+  message: string;
+  website: string;
+}
+
+const INITIAL_FORM_STATE: ContactFormState = {
+  name: "",
+  email: "",
+  message: "",
+  website: "",
+};
+
 export function ContactSection() {
-  const [formData, setFormData] = useState({ name: "", email: "", message: "" });
+  const [formData, setFormData] = useState<ContactFormState>(INITIAL_FORM_STATE);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.message) return;
+    if (isSubmitting) return;
 
-    setIsSubmitted(true);
+    const trimmedName = formData.name.trim();
+    const trimmedEmail = formData.email.trim();
+    const trimmedMessage = formData.message.trim();
 
-    // Fire celebratory confetti!
-    try {
-      confetti({
-        particleCount: 100,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ["#6366f1", "#38bdf8", "#ec4899", "#10b981"],
-      });
-    } catch {
-      // safe fallback
+    if (!trimmedName || !trimmedEmail || !trimmedMessage) {
+      setErrorMsg("Please fill out your name, email, and message.");
+      return;
     }
 
-    setTimeout(() => {
-      setFormData({ name: "", email: "", message: "" });
-      setIsSubmitted(false);
-    }, 4000);
+    setIsSubmitting(true);
+    setErrorMsg(null);
+
+    try {
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          email: trimmedEmail,
+          message: trimmedMessage,
+          website: formData.website,
+        }),
+      });
+
+      const data = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !data?.ok) {
+        setErrorMsg(
+          data?.error ||
+            `Could not send your message. Please email ${PERSONAL_INFO.email} directly.`
+        );
+        return;
+      }
+
+      setSubmittedEmail(trimmedEmail);
+      setFormData(INITIAL_FORM_STATE);
+      setIsSubmitted(true);
+
+      // Fire celebratory confetti after real delivery succeeds
+      try {
+        confetti({
+          particleCount: 100,
+          spread: 70,
+          origin: { y: 0.6 },
+          colors: ["#6366f1", "#38bdf8", "#ec4899", "#10b981"],
+        });
+      } catch {
+        // safe fallback
+      }
+    } catch {
+      setErrorMsg(
+        `Network error while sending your message. Please email ${PERSONAL_INFO.email} directly.`
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const copyEmail = () => {
@@ -191,69 +251,140 @@ export function ContactSection() {
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <h4 className="text-lg font-bold text-white">
-                Message Received!
+                Message Sent!
               </h4>
               <p className="text-xs text-slate-300 mt-1 max-w-sm">
-                Thank you for reaching out! Teja will respond directly to {formData.email || "your email"}.
+                Thank you for reaching out! Teja has been notified by email and will respond directly to{" "}
+                <span className="font-mono text-emerald-300">{submittedEmail || "your email"}</span>.
               </p>
+              <button
+                type="button"
+                onClick={() => setIsSubmitted(false)}
+                className="mt-5 px-4 py-2 rounded-lg text-xs font-mono text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+              >
+                Send another message
+              </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Honeypot field for bot filtering */}
+              <input
+                type="text"
+                name="website"
+                value={formData.website}
+                onChange={(e) =>
+                  setFormData({ ...formData, website: e.target.value })
+                }
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                  <label
+                    htmlFor="contact-name"
+                    className="block text-xs font-mono text-slate-400 mb-1.5"
+                  >
                     Your Name
                   </label>
                   <input
+                    id="contact-name"
+                    name="name"
                     type="text"
                     required
+                    maxLength={120}
+                    disabled={isSubmitting}
                     value={formData.name}
                     onChange={(e) =>
                       setFormData({ ...formData, name: e.target.value })
                     }
                     placeholder="e.g., Alex Reed"
-                    className="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-white/10 text-white text-sm focus:outline-none focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/60 transition-all placeholder:text-slate-600"
+                    className="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-white/10 text-white text-sm focus:outline-none focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/60 transition-all placeholder:text-slate-600 disabled:opacity-60"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                  <label
+                    htmlFor="contact-email"
+                    className="block text-xs font-mono text-slate-400 mb-1.5"
+                  >
                     Your Email
                   </label>
                   <input
+                    id="contact-email"
+                    name="email"
                     type="email"
                     required
+                    maxLength={254}
+                    disabled={isSubmitting}
                     value={formData.email}
                     onChange={(e) =>
                       setFormData({ ...formData, email: e.target.value })
                     }
                     placeholder="alex@company.com"
-                    className="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-white/10 text-white text-sm focus:outline-none focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/60 transition-all placeholder:text-slate-600"
+                    className="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-white/10 text-white text-sm focus:outline-none focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/60 transition-all placeholder:text-slate-600 disabled:opacity-60"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                <label
+                  htmlFor="contact-message"
+                  className="block text-xs font-mono text-slate-400 mb-1.5"
+                >
                   Message / Project Scope
                 </label>
                 <textarea
+                  id="contact-message"
+                  name="message"
                   rows={4}
                   required
+                  maxLength={5000}
+                  disabled={isSubmitting}
                   value={formData.message}
                   onChange={(e) =>
                     setFormData({ ...formData, message: e.target.value })
                   }
                   placeholder="Tell me about the role, research scope, or system architecture you want to discuss..."
-                  className="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-white/10 text-white text-sm focus:outline-none focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/60 transition-all placeholder:text-slate-600 resize-none"
+                  className="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-white/10 text-white text-sm focus:outline-none focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/60 transition-all placeholder:text-slate-600 resize-none disabled:opacity-60"
                 />
               </div>
 
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl bg-rose-950/50 border border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-200"
+                >
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p>{errorMsg}</p>
+                    <a
+                      href={`mailto:${PERSONAL_INFO.email}`}
+                      className="inline-block font-mono text-cyan-300 underline hover:text-cyan-200"
+                    >
+                      {PERSONAL_INFO.email}
+                    </a>
+                  </div>
+                </div>
+              )}
+
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 via-indigo-600 to-indigo-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xl shadow-indigo-600/30 hover:opacity-95 transition-opacity cursor-pointer"
+                disabled={isSubmitting}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 via-indigo-600 to-indigo-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xl shadow-indigo-600/30 hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <Send className="w-4 h-4" />
-                <span>Send Message</span>
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Sending Message...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    <span>Send Message</span>
+                  </>
+                )}
               </button>
             </form>
           )}
